@@ -9,6 +9,15 @@ export const useOrdersStore = defineStore('orders', () => {
   const pendingPayments = ref(new Set())
   let checkTimer = null
 
+  const markOrderCancelled = (order, reason, cancelTime) => {
+    if (!order || order.status !== '待支付') return false
+    order.status = '已取消'
+    order.cancelReason = reason
+    order.cancelTime = cancelTime || new Date().toISOString()
+    order.seatHeld = false
+    return true
+  }
+
   const checkExpiredOrders = () => {
     const now = dayjs()
     let changed = false
@@ -17,10 +26,9 @@ export const useOrdersStore = defineStore('orders', () => {
         const createTime = dayjs(order.createTime)
         const expireTime = createTime.add(PAY_TIMEOUT_MINUTES, 'minute')
         if (now.isAfter(expireTime)) {
-          order.status = '已取消'
-          order.cancelReason = '支付超时'
-          order.cancelTime = now.toISOString()
-          changed = true
+          if (markOrderCancelled(order, '支付超时', now.toISOString())) {
+            changed = true
+          }
         }
       }
     })
@@ -101,9 +109,7 @@ export const useOrdersStore = defineStore('orders', () => {
       return Promise.reject(new Error('订单状态不允许支付'))
     }
     if (isOrderExpired(order)) {
-      order.status = '已取消'
-      order.cancelReason = '支付超时'
-      order.cancelTime = new Date().toISOString()
+      markOrderCancelled(order, '支付超时')
       persist()
       return Promise.reject(new Error('订单已超时，请重新下单'))
     }
@@ -132,15 +138,11 @@ export const useOrdersStore = defineStore('orders', () => {
 
   const cancelOrder = (id, reason = '用户取消') => {
     const order = orders.value.find((o) => o.id === id)
-    if (order && order.status === '待支付') {
-      order.status = '已取消'
-      order.cancelReason = reason
-      order.cancelTime = new Date().toISOString()
-      order.seatHeld = false
+    const result = markOrderCancelled(order, reason)
+    if (result) {
       persist()
-      return true
     }
-    return false
+    return result
   }
 
   const isOrderExpired = (order) => {
